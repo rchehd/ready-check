@@ -1,0 +1,154 @@
+name: Plugin release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  ci:
+    if: github.event.deleted == false
+    uses: ./.github/workflows/ci.yml
+  publish:
+    name: Build and publish the plugin ZIP
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      FOLDER: ready-check
+      ZIP_DIR: dist
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Check that the tag matches the plugin version
+        run: |
+          version=$(jq -r .version .claude-plugin/plugin.json)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match plugin version v$version."
+            exit 1
+          fi
+      - name: Build and validate the ZIP
+        run: python -B .github/scripts/build-package.py "$ZIP_DIR" --folder "$FOLDER"
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft); then
+            if [[ "$draft" == false ]]; then
+              echo "Release $RELEASE_TAG is already published."
+              exit 0
+            fi
+          else
+            gh release create "$RELEASE_TAG" --verify-tag --generate-notes --draft
+          fi
+          gh release upload "$RELEASE_TAG" "$ZIP_DIR"/*.zip --clobber
+          gh release edit "$RELEASE_TAG" --draft=false
+  marketplace:
+    name: Open the marketplace pull request
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      MARKETPLACE: rchehd/keledones-plugins
+      FOLDER: ready-check
+      RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - name: Check the marketplace token
+        env:
+          MARKETPLACE_TOKEN: ${{ secrets.MARKETPLACE_TOKEN }}
+        run: |
+          if [ -z "$MARKETPLACE_TOKEN" ]; then
+            echo "::error::MARKETPLACE_TOKEN is empty. Add a token with write access to $MARKETPLACE as a repository secret."
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          path: plugin
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ env.MARKETPLACE }}
+          token: ${{ secrets.MARKETPLACE_TOKEN }}
+          path: marketplace
+      - name: Copy the plugin into the catalogs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.zip' --dir "$RUNNER_TEMP/zip"
+          unzip -q "$RUNNER_TEMP"/zip/*.zip -d "$RUNNER_TEMP/package"
+          rm -rf "marketplace/plugins/$FOLDER"
+          mkdir -p "marketplace/plugins/$FOLDER"
+          cp -R "$RUNNER_TEMP/package/$FOLDER/." "marketplace/plugins/$FOLDER/"
+
+          manifest="plugin/.claude-plugin/plugin.json"
+          name=$(jq -r .name "$manifest")
+          echo "PLUGIN=$name" >> "$GITHUB_ENV"
+          claude=$(jq --arg folder "$FOLDER" '{name, source: "./plugins/\($folder)", description, version}' "$manifest")
+          codex=$(jq -n --arg name "$name" --arg folder "$FOLDER" '{name: $name, source: {source: "local", path: "./plugins/\($folder)"}}')
+          cursor=$(jq --arg folder "$FOLDER" '{name, source: "plugins/\($folder)", description}' "$manifest")
+
+          upsert() {
+            defaults=${3:-'{}'}
+            jq --argjson entry "$2" --argjson defaults "$defaults" '
+              ($entry.name) as $name
+              | .plugins |= (
+                if any(.[]; .name == $name) then
+                  map(if .name == $name then
+                    . as $old | . + $entry + ($defaults | with_entries(select($old[.key] == null)))
+                  else . end)
+                else . + [$entry + $defaults] end
+              )' "$1" > "$1.tmp"
+            mv "$1.tmp" "$1"
+          }
+
+          upsert marketplace/.claude-plugin/marketplace.json "$claude"
+
+          if [ -f plugin/.codex-plugin/plugin.json ]; then
+            upsert marketplace/.agents/plugins/marketplace.json "$codex" \
+              '{"policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"}, "category": "Productivity"}'
+          fi
+
+          if [ -f plugin/.cursor-plugin/plugin.json ]; then
+            upsert marketplace/.cursor-plugin/marketplace.json "$cursor"
+          fi
+      - name: Collect the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json body,url \
+            --jq '"\(.body)\n\nPlugin release: \(.url)"' > "$RUNNER_TEMP/notes.md"
+      - name: Open the marketplace pull request
+        working-directory: marketplace
+        env:
+          GH_TOKEN: ${{ secrets.MARKETPLACE_TOKEN }}
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "::notice::$MARKETPLACE already lists $PLUGIN $RELEASE_TAG"
+            exit 0
+          fi
+
+          branch="release/$PLUGIN-$RELEASE_TAG"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$branch"
+          git add -A
+          git commit -m "Release $PLUGIN $RELEASE_TAG"
+          git push --force origin "$branch"
+
+          if [ -n "$(gh pr list --repo "$MARKETPLACE" --head "$branch" --state open --json number --jq '.[].number')" ]; then
+            gh pr edit "$branch" --repo "$MARKETPLACE" --body-file "$RUNNER_TEMP/notes.md"
+          else
+            gh pr create --repo "$MARKETPLACE" --base main --head "$branch" \
+              --title "Release $PLUGIN $RELEASE_TAG" --body-file "$RUNNER_TEMP/notes.md"
+          fi
