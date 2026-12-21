@@ -11,11 +11,11 @@ URLs, data or screenshots: describe the problem in general terms and write any e
 ## 1. Prepare the change
 
 - The plugin root is two directories above this file's directory. Read its `CONTRIBUTING.md` and
-  `templates/improvement.md`. The source repository is the Keledones catalog; the plugin lives in its
-  `plugins/ready-check` folder.
+  `templates/improvement.md`. The source repository is `rchehd/ready-check`; the plugin sits at its
+  repository root.
 - Read the `repository` field of `<plugin>/.claude-plugin/plugin.json`.
   - **Set:** clone it into `<data root>/contrib/ready-check` (or `git fetch` an existing clone there), create a branch
-    `improve/<short-slug>` from the default branch and work in `plugins/ready-check`. Never edit the installed plugin package.
+    `improve/<short-slug>` from the default branch and work at the repository root. Never edit the installed plugin package.
   - **Not set:** patch-only mode. Copy the installed package (without `.git`) to a temporary directory twice, edit one
     copy, and produce the patch with `git diff --no-index <original> <changed>` with paths relative to the package
     root.

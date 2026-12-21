@@ -7,7 +7,7 @@
   "author": {
     "name": "Roman Chekhaniuk"
   },
-  "repository": "https://github.com/rchehd/keledones-plugins",
+  "repository": "https://github.com/rchehd/ready-check",
   "userConfig": {
     "browser": {
       "type": "string",
