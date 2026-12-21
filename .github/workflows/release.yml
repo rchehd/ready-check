@@ -61,6 +61,7 @@ jobs:
       contents: read
     env:
       MARKETPLACE: rchehd/keledones-plugins
+      MARKETPLACE_BRANCH: develop
       FOLDER: ready-check
       RELEASE_TAG: ${{ github.ref_name }}
     steps:
@@ -79,6 +80,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: ${{ env.MARKETPLACE }}
+          ref: ${{ env.MARKETPLACE_BRANCH }}
           token: ${{ secrets.MARKETPLACE_TOKEN }}
           path: marketplace
       - name: Copy the plugin into the catalogs
@@ -149,6 +151,6 @@ jobs:
           if [ -n "$(gh pr list --repo "$MARKETPLACE" --head "$branch" --state open --json number --jq '.[].number')" ]; then
             gh pr edit "$branch" --repo "$MARKETPLACE" --body-file "$RUNNER_TEMP/notes.md"
           else
-            gh pr create --repo "$MARKETPLACE" --base main --head "$branch" \
+            gh pr create --repo "$MARKETPLACE" --base "$MARKETPLACE_BRANCH" --head "$branch" \
               --title "Release $PLUGIN $RELEASE_TAG" --body-file "$RUNNER_TEMP/notes.md"
           fi
