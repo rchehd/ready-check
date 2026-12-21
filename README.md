@@ -279,7 +279,7 @@ If the same report already exists in both folders, each copy keeps its own evide
   errors) in chat and saves an offline HTML report in `.ai/ready-check/reflect/`. Only if you ask does it propose
   improvements; for each you choose any of: project, global, PR to Ready Check, skip.
   For a private portrait of how you give instructions, delegate and redirect agents, use the
-  [Gnothi portrait](https://github.com/rchehd/gnothi).
+  Gnothi plugin from the [Keledones catalog](https://github.com/rchehd/keledones-plugins).
 - **Contribute:** general improvements go to the Ready Check repository as a pull request from the
   [improvement template](templates/improvement.md), prepared by `contribute` and published only
   after your yes. No client code or data leaves your environment; see [CONTRIBUTING](CONTRIBUTING.md).
